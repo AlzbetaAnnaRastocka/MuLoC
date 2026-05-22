@@ -1,0 +1,1 @@
+"""MuLoC report generation."""

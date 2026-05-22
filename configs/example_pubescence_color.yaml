@@ -1,0 +1,71 @@
+project:
+  name: pubescence_color_example
+
+input:
+  vcf:
+    Chr03: /path/to/your/genotype_inputs/Chr03.vcf.gz
+    Chr06: /path/to/your/genotype_inputs/Chr06.vcf.gz
+    Chr12: /path/to/your/genotype_inputs/Chr12.vcf.gz
+    Chr16: /path/to/your/genotype_inputs/Chr16.vcf.gz
+
+hapmap:
+  indel_mode: code
+  sample_mapping: /path/to/your/sample_name_mapping.csv
+  mapping_source_column: Accession
+  mapping_target_column: Taxa
+  windows:
+    Chr03:
+      chrom: Chr03
+      position: 45301308
+      flank: 1500000
+    Chr06:
+      chrom: Chr06
+      position: 18737366
+      flank: 1500000
+    Chr12:
+      chrom: Chr12
+      position: 16853473
+      flank: 2000000
+    Chr16:
+      chrom: Chr16
+      position: 1518511
+      flank: 2000000
+
+phenotypes:
+  - name: phenotype_class0_vs_class1
+    file: /path/to/your/binary_phenotype.txt
+    wild_type_value: 0
+    mutant_value: 1
+    regions: [Chr06, Chr12, Chr16]
+
+gapit:
+  models: [MLM]
+  pca_total: 3
+  snp_maf: 0.01
+
+accucalc:
+  enabled: true
+  min_accuracy: 80
+  flip: true
+  cal: A
+  plot: true
+  distance_point: max_pval
+
+plots:
+  manhattan:
+    enabled: true
+    highlight_positions:
+      - chr: 6
+        pos: 18737366
+        label: example_chr6_candidate
+      - chr: 12
+        pos: 16853473
+        label: example_chr12_candidate
+
+muloc:
+  max_loci: 4
+  candidate_source: accucalc
+  allow_missing_p_value: true
+  min_avr_acc: 50
+  misclassification_penalty: 1
+  score: balanced_accuracy

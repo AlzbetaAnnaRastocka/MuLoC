@@ -1,0 +1,22 @@
+project:
+  name: muloc_standalone_example
+
+# Standalone MuLoC mode is used when GAPIT and AccuCalc were already run.
+# Provide existing AccuCalc result tables, HapMap files for the same regions,
+# and a binary phenotype file.
+muloc:
+  accucalc_results:
+    - /path/to/your/Chr06/AccuCalc/Acc_results_all.csv
+    - /path/to/your/Chr12/AccuCalc/Acc_results_all.csv
+
+  phenotype_file: /path/to/your/binary_phenotype.txt
+
+  hapmap_files:
+    Chr06: /path/to/your/Chr06.hmp.txt
+    Chr12: /path/to/your/Chr12.hmp.txt
+
+  min_avr_acc: 50
+  max_loci: 4
+  misclassification_penalty: 1
+  allow_missing_p_value: true
+  score: balanced_accuracy
