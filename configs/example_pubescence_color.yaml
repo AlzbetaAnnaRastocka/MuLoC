@@ -63,6 +63,8 @@ plots:
         label: example_chr12_candidate
 
 muloc:
+  search_method: beam
+  beam_width: 10
   max_loci: 4
   candidate_source: accucalc
   allow_missing_p_value: true

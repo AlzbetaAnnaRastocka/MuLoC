@@ -326,6 +326,24 @@ def validate_muloc(muloc, errors):
     if "allow_missing_p_value" in muloc and not isinstance(muloc.get("allow_missing_p_value"), bool):
         errors.append("muloc.allow_missing_p_value must be true or false.")
 
+    method = muloc.get("search_method", "beam")
+    if method not in ("beam", "greedy"):
+        errors.append("muloc.search_method must be beam or greedy.")
+    width = muloc.get("beam_width", 10)
+    if isinstance(width, bool) or not isinstance(width, int) or width <= 0:
+        errors.append("muloc.beam_width must be a positive integer.")
+    if method == "beam" and muloc.get("min_new_class1_resolved", 1) != 1:
+        errors.append("min_new_class1_resolved is a greedy-only setting; remove it for beam search.")
+    validate_subsampling(muloc.get("subsampling"), errors)
+    validate_bootstrapping(muloc.get("bootstrapping"), errors)
+    subsampling = muloc.get("subsampling")
+    bootstrapping = muloc.get("bootstrapping")
+    if (isinstance(subsampling, dict) and subsampling.get("enabled") is True
+            and isinstance(bootstrapping, dict) and bootstrapping.get("enabled") is True):
+        errors.append("Enable either muloc.subsampling or muloc.bootstrapping, not both.")
+    if "save_class1_matrix" in muloc and not isinstance(muloc["save_class1_matrix"], bool):
+        errors.append("muloc.save_class1_matrix must be true or false.")
+
 
 def validate_vcf_file(vcf_path, label, errors, warnings, base_dir):
     path = validate_existing_file(vcf_path, label, errors, base_dir)
@@ -354,3 +372,55 @@ def validate_existing_file(file_path, label, errors, base_dir):
         errors.append(f"{label} does not exist: {path}")
 
     return path
+
+
+def validate_subsampling(subsampling, errors):
+    if subsampling is None:
+        return
+
+    if not isinstance(subsampling, dict):
+        errors.append("muloc.subsampling must be a dictionary.")
+        return
+
+    enabled = subsampling.get("enabled", False)
+    if not isinstance(enabled, bool):
+        errors.append("muloc.subsampling.enabled must be true or false.")
+
+    replicates = subsampling.get("replicates", 100)
+    if (
+        isinstance(replicates, bool)
+        or not isinstance(replicates, int)
+        or replicates <= 0
+    ):
+        errors.append(
+            "muloc.subsampling.replicates must be a positive integer."
+        )
+
+    fraction = subsampling.get("fraction", 0.5)
+    if (
+        isinstance(fraction, bool)
+        or not isinstance(fraction, (int, float))
+        or not 0 < fraction <= 1
+    ):
+        errors.append(
+            "muloc.subsampling.fraction must be greater than 0 and at most 1."
+        )
+
+    seed = subsampling.get("seed", 42)
+    if seed is not None and (
+        isinstance(seed, bool)
+        or not isinstance(seed, int)
+        or seed < 0
+    ):
+        errors.append(
+            "muloc.subsampling.seed must be a nonnegative integer or null."
+        )
+
+
+def validate_bootstrapping(bootstrapping, errors):
+    """Check full-size bootstrap settings; a sampling fraction is not used."""
+    local_errors = []
+    validate_subsampling(bootstrapping, local_errors)
+    errors.extend(error.replace("muloc.subsampling", "muloc.bootstrapping") for error in local_errors)
+    if isinstance(bootstrapping, dict) and "fraction" in bootstrapping:
+        errors.append("muloc.bootstrapping uses full-size draws; remove fraction.")

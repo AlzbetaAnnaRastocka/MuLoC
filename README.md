@@ -1,6 +1,6 @@
 # MuLoC Pipeline
 
-MuLoC is a modular command-line workflow for regional GAPIT/GLAS analyses, AccuCalc marker-accuracy calculation, Manhattan plot highlighting, and greedy multilocus phenotype explanation.
+MuLoC is a modular command-line workflow for regional GAPIT/GLAS analyses, AccuCalc marker-accuracy calculation, Manhattan plot highlighting, and multilocus phenotype explanation using Beam 10 by default.
 
 ## Workflow
 
@@ -53,15 +53,106 @@ Run standalone MuLoC with:
 ```bash
 PYTHONPATH=/path/to/MuLoC python3 -m muloc.cli run-muloc \
   --config /path/to/MuLoC/configs/example_muloc_standalone.yaml \
-  --output /path/to/combined_candidates.csv
+  --output-dir /path/to/output_folder
 ```
+
+## Beam 10 and bootstrap support
+
+The default search is now **Beam 10**. Earlier versions used Greedy.
+Both the full-data run and every bootstrap replicate use the configured method.
+To reproduce the earlier search, explicitly set `search_method: greedy` and disable
+bootstrapping if it is not wanted. The original Greedy implementation is retained.
+
+```yaml
+muloc:
+  search_method: beam
+  beam_width: 10
+  max_loci: 4
+  min_avr_acc: 50
+  misclassification_penalty: 1
+  bootstrapping:
+    enabled: true
+    replicates: 100
+    seed: 42
+```
+
+Keep your existing input paths in the same `muloc` section. The standalone example
+includes these settings; the full-pipeline example uses Beam 10 without enabling
+bootstrap automatically.
+
+### Search behaviour
+
+Predictions combine class-1 allele presence using Boolean OR. Combinations are
+ranked by `TP / total positives - penalty * FP / total negatives` on the fraction
+scale. The beam retains up to ten unique combinations at each depth and returns
+the best combination encountered at any depth, including the empty combination
+if no positive score is found. Maximum depth is `max_loci`.
+
+Tie handling matches the simulation Beam search: retain the first-generated
+combination for duplicates, preserve generation order for equal scores, and
+replace the best answer only for a strictly better score. Intermediate zero or
+negative gains are allowed. Beam search is approximate and does not guarantee a
+global optimum. `min_new_class1_resolved` is a Greedy-specific stopping setting;
+remove custom values when using Beam. Its default value of one is accepted for
+shared-call compatibility but does not impose a Beam stopping rule.
+
+The implementation scores candidate extensions in batches and stores only the
+best retained extensions. This avoids allocating predictions for every extension
+simultaneously. It preserves the simulation Beam's selection and tie behaviour.
+
+### Resampling and outputs
+
+Each bootstrap replicate draws with replacement separately within phenotype
+classes 0 and 1, preserving each class's original size. Every repeated draw counts
+independently. Candidate markers and class-1 allele assignments remain fixed;
+GWAS and AccuCalc are not rerun in each replicate. Seed 42 reproduces the same draws
+as the development pipeline's Greedy bootstrap. The optional older `subsampling`
+mode draws without replacement; enable only one resampling mode at a time.
+
+Outputs retain the existing filenames, including `muloc_selected_positions.csv`,
+`muloc_final_samples_status.csv`, the resolution pie, and supporting input tables.
+With bootstrapping enabled, outputs additionally include:
+
+- `bootstrapping/marker_selection_frequency.csv`: counts and frequencies for all
+  candidates, including never-selected positions.
+- `muloc_bootstrap_support.pdf` / `.png`: support for the full-data selections.
+- `bootstrap_genome.pdf` / `.png`: support across candidate genomic positions.
+
+The selected-position table contains `combination_score`, `search_method` and
+`beam_width` for Beam runs. Steps follow the actual addition path leading to the
+winning combination, not sorted genomic coordinates. Per-step coverage in the
+resolution pie is conditional on this path and is not a unique biological effect.
+Bootstrap support is selection stability, not a probability that a SNP is causal.
+Empty selections produce valid tables and skip selection-specific plots.
+
+`class1_matrix.csv` is saved by default, as in the original public version. For
+large datasets, set `save_class1_matrix: false` to avoid writing a large CSV.
+Use a new output directory for each comparison. Beam and repeated bootstrap runs
+can be more expensive than Greedy; benchmark your actual dataset before a full run.
+No large real-data case study is run automatically by this update.
+
+## Installation and tests
+
+Python 3.10+ and the existing Python/R dependencies of the full workflow are
+required. For the Python MuLoC stage:
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 -m pip install pytest
+python3 -m pytest -q
+```
+
+Tests cover exact agreement with a literal simulation Beam reference, including
+stable ties and duplicate combinations, improvement over a Greedy trap, bootstrap
+draw reproducibility, repeated-accession handling, output summaries and plots,
+and a complete standalone CLI run on tiny synthetic inputs.
 
 ## Repository Structure
 
 ```text
 muloc/                 Python package with pipeline and MuLoC logic
 muloc/steps/           Pipeline steps: VCF conversion, GAPIT, AccuCalc, MuLoC
-muloc/muloc_core/      Greedy MuLoC algorithm and scoring logic
+muloc/muloc_core/      Beam/Greedy search, scoring, and bootstrap resampling
 muloc/io/              Input readers for phenotype, HapMap, AccuCalc, and related tables
 muloc/plotting/        Plotting utilities
 muloc/wrappers/        R wrapper used to run GAPIT

@@ -18,13 +18,26 @@ from muloc.muloc_core.sample_position_matrix import (
 )
 
 from muloc.muloc_core.greedy import run_greedy_muloc
+from muloc.muloc_core.search import run_search
 from muloc.muloc_core.samples_status import initialize_samples_status
 from muloc.plotting.resolution_pie import make_resolution_pie_chart
+from muloc.plotting.bootstrap_support import make_bootstrap_support_chart
+from muloc.plotting.bootstrap_genome import make_bootstrap_genome_plot
 
+from muloc.muloc_core.subsampling import (
+    run_subsampling,
+    summarize_selection_frequency,
+)
+from muloc.config import validate_muloc
+from muloc.muloc_core.bootstrapping import run_bootstrapping
 
 def run_muloc_from_config(config, output_file=None, output_dir=None):
     """Load MuLoC candidate data from AccuCalc files listed in the config."""
     muloc_config = config.get("muloc", {})
+    errors = []
+    validate_muloc(muloc_config, errors)
+    if errors:
+        raise ValueError("Invalid MuLoC config:\n" + "\n".join(errors))
     accucalc_files = muloc_config.get("accucalc_results", [])
     phenotype_file = muloc_config.get("phenotype_file")
     hapmap_files = muloc_config.get("hapmap_files", {})
@@ -35,7 +48,11 @@ def run_muloc_from_config(config, output_file=None, output_dir=None):
         muloc_config.get("wt_penalty", 1),
     )
     min_new_class1_resolved = muloc_config.get("min_new_class1_resolved", 1)
-
+    search_method = muloc_config.get("search_method", "beam")
+    beam_width = muloc_config.get("beam_width", 10)
+    print(f"MuLoC search: {search_method}; beam width: {beam_width}")
+    subsampling_settings = muloc_config.get("subsampling") or {}
+    bootstrap_settings = muloc_config.get("bootstrapping") or {}
     if not accucalc_files:
         raise ValueError("muloc.accucalc_results must contain at least one AccuCalc CSV file.")
 
@@ -62,12 +79,12 @@ def run_muloc_from_config(config, output_file=None, output_dir=None):
     hapmap_filtered_on_positions = read_candidate_hapmaps(hapmap_files, filtered_candidates)
     print(f"Loaded HapMap candidate rows: {len(hapmap_filtered_on_positions)}")
 
-    
-    
+
+
     phenotype = read_phenotype(phenotype_file)
     print(f"Loaded phenotype samples: {len(phenotype)}")
     print(f"Phenotype columns: {list(phenotype.columns)}")
-    
+
 
     if output_file is None and output_dir is not None:
         output_file = output_dir / "combined_candidates.csv"
@@ -80,6 +97,9 @@ def run_muloc_from_config(config, output_file=None, output_dir=None):
 
     position_info = build_position_info_table(filtered_candidates)
     class1_matrix = build_class1_matrix_directly(hapmap_filtered_on_positions, position_info)
+    # The Boolean matrix owns its values; release the much larger string table
+    # before the search and bootstrap replicates allocate working arrays.
+    del hapmap_filtered_on_positions
 
     if output_dir is None:
         class1_matrix_file = Path("class1_matrix.csv")
@@ -98,23 +118,25 @@ def run_muloc_from_config(config, output_file=None, output_dir=None):
         resolution_pie_png = output_dir / "muloc_resolution_pie.png"
         resolution_pie_pdf = output_dir / "muloc_resolution_pie.pdf"
 
-    class1_matrix.to_csv(class1_matrix_file)
+    if muloc_config.get("save_class1_matrix", True):
+        class1_matrix.to_csv(class1_matrix_file)
     position_info.to_csv(position_info_file, index=False)
 
     samples_status_table = initialize_samples_status(phenotype, class1_matrix)
     samples_status_table.to_csv(samples_status_initial_file, index=True)
     print(samples_status_table.head())
 
-    selected_positions, final_samples_status = run_greedy_muloc(
+    selected_positions, final_samples_status = run_search(
         class1_matrix,
         samples_status_table,
         position_info,
         max_loci=max_loci,
         misclassification_penalty=misclassification_penalty,
         min_new_class1_resolved=min_new_class1_resolved,
+        search_method=search_method, beam_width=beam_width,
     )
 
-    selected_positions.to_csv(selected_positions_file, index=False)
+
     final_samples_status.to_csv(final_samples_status_file, index=True)
     make_resolution_pie_chart(
         selected_positions,
@@ -125,6 +147,91 @@ def run_muloc_from_config(config, output_file=None, output_dir=None):
 
     print("Selected MuLoC positions:")
     print(selected_positions)
+
+    if bootstrap_settings.get("enabled", False):
+        bootstrap_results = run_bootstrapping(
+            class_1_matrix=class1_matrix,
+            initial_samples_status=samples_status_table,
+            position_info=position_info,
+            replicates=bootstrap_settings.get("replicates", 100),
+            seed=bootstrap_settings.get("seed", 42),
+            max_loci=max_loci,
+            misclassification_penalty=misclassification_penalty,
+            min_new_class1_resolved=min_new_class1_resolved,
+            search_method=search_method, beam_width=beam_width,
+        )
+        frequency_summary = summarize_selection_frequency(bootstrap_results, position_info)
+        frequency_summary["search_method"] = search_method
+        frequency_summary["beam_width"] = beam_width if search_method == "beam" else None
+        frequency_summary["total_replicates"] = len(bootstrap_results)
+        frequency_summary["resampling_method"] = "stratified_bootstrap_with_replacement"
+        bootstrap_dir = (output_dir if output_dir is not None else Path.cwd()) / "bootstrapping"
+        bootstrap_dir.mkdir(parents=True, exist_ok=True)
+        summary_file = bootstrap_dir / "marker_selection_frequency.csv"
+        frequency_summary.to_csv(summary_file, index=False)
+        print(f"Wrote bootstrap summary: {summary_file}")
+        make_bootstrap_genome_plot(
+            frequency_summary,
+            output_png=bootstrap_dir.parent / "bootstrap_genome.png",
+            output_pdf=bootstrap_dir.parent / "bootstrap_genome.pdf",
+        )
+
+
+    if subsampling_settings.get("enabled", False):
+        subsampling_results = run_subsampling(
+            class_1_matrix=class1_matrix,
+            initial_samples_status=samples_status_table,
+            position_info=position_info,
+            replicates=subsampling_settings.get("replicates", 100),
+            fraction=subsampling_settings.get("fraction", 0.5),
+            seed=subsampling_settings.get("seed", 42),
+            max_loci=max_loci,
+            misclassification_penalty=misclassification_penalty,
+            min_new_class1_resolved=min_new_class1_resolved,
+            search_method=search_method, beam_width=beam_width,
+        )
+
+        frequency_summary = summarize_selection_frequency(
+            subsampling_results,
+            position_info,
+        )
+
+        subsampling_dir = (
+        Path(output_dir) if output_dir is not None else Path.cwd()
+        ) / "bootstrapping"
+        subsampling_dir.mkdir(parents=True, exist_ok=True)
+
+        summary_file = subsampling_dir / "marker_selection_frequency.csv"
+        frequency_summary.to_csv(summary_file, index=False)
+
+    if bootstrap_settings.get("enabled", False):
+        support = frequency_summary[
+        ["position_key", "selection_count", "selection_frequency"]
+        ].rename(
+        columns={
+        "selection_count": "bootstrap_selection_count",
+        "selection_frequency": "bootstrap_selection_frequency",
+        })
+
+        support["bootstrap_total_runs"] = len(bootstrap_results)
+
+        support["bootstrap_support"] = (
+        support["bootstrap_selection_count"].astype(str)
+        + "/"
+        + support["bootstrap_total_runs"].astype(str)
+        )
+
+        if not selected_positions.empty:
+            selected_positions = selected_positions.merge(support, on="position_key", how="left", sort=False, validate="many_to_one",)
+
+        plot_dir = output_dir if output_dir is not None else Path.cwd()
+        make_bootstrap_support_chart(
+            selected_positions,
+            output_png=plot_dir / "muloc_bootstrap_support.png",
+            output_pdf=plot_dir / "muloc_bootstrap_support.pdf",
+        )
+
+    selected_positions.to_csv(selected_positions_file, index=False)
 
     return selected_positions
 
