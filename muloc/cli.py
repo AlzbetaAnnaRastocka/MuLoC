@@ -38,6 +38,8 @@ def build_parser():
         help="Optional CSV path where combined AccuCalc candidates will be saved.",
     )
 
+    muloc_parser.add_argument("--output-dir", type=Path, default=None,
+                              help="Folder where all MuLoC results will be saved.")
     return parser
 
 
@@ -89,7 +91,7 @@ def main(argv=None):
 
     if args.command == "run-muloc":
         config = load_config(args.config)
-        run_muloc_from_config(config, output_file=args.output)
+        run_muloc_from_config(config, output_file=args.output, output_dir=args.output_dir)
         raise SystemExit(0)
 
 
