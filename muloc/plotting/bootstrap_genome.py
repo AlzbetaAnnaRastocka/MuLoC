@@ -58,7 +58,9 @@ def make_bootstrap_genome_plot(frequency_summary, output_png, output_pdf=None,):
         ax.set_xlabel("Genomic position, grouped by chromosome")
         ax.set_ylabel("Bootstrap selection frequency")
         ax.set_title("Bootstrap selection frequency across candidate positions")
-        ax.set_ylim(-0.02, 1.05)
+        maximum_frequency = float(table["selection_frequency"].max())
+        upper_limit = maximum_frequency * 1.10 if maximum_frequency > 0 else 0.05
+        ax.set_ylim(-0.02 * upper_limit, upper_limit)
         ax.grid(axis="y", alpha=0.25)
         ax.set_axisbelow(True)
         fig.tight_layout()

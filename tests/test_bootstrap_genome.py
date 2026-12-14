@@ -98,3 +98,19 @@ def test_closes_figure_after_save_failure(summary, tmp_path, monkeypatch):
     with pytest.raises(OSError, match="Test save failure"):
         plotting.make_bootstrap_genome_plot(summary, tmp_path / "plot.png")
     assert plotting.plt.get_fignums() == existing
+
+
+@pytest.mark.parametrize("maximum", [0, 0.01, 0.2, 1.0])
+def test_y_axis_scales_to_observed_maximum(tmp_path, monkeypatch, maximum):
+    captured = []
+    subplots = plotting.plt.subplots
+    def capture(*args, **kwargs):
+        fig, ax = subplots(*args, **kwargs)
+        captured.append(ax)
+        return fig, ax
+    monkeypatch.setattr(plotting.plt, "subplots", capture)
+    table = pd.DataFrame({"#CHROM": [6], "POS": [1234], "selection_frequency": [maximum]})
+    plotting.make_bootstrap_genome_plot(table, tmp_path / "genome.png")
+    expected_upper = maximum * 1.1 if maximum else 0.05
+    assert captured[0].get_ylim()[1] == pytest.approx(expected_upper)
+    assert captured[0].get_ylim()[0] < 0

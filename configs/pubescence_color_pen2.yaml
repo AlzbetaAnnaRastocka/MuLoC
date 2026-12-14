@@ -1,0 +1,23 @@
+project:
+  name: pubescence_color_beam10_pen2
+muloc:
+  search_method: beam
+  beam_width: 10
+  accucalc_results:
+  - /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/pipeline_results/MuLoC_results/pubescence_color/Chr06/AccuCalc/TvsG/MLM/Acc_results_all.csv
+  - /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/pipeline_results/MuLoC_results/pubescence_color/Chr12/AccuCalc/TvsG/MLM/Acc_results_all.csv
+  - /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/pipeline_results/MuLoC_results/pubescence_color/Chr16/AccuCalc/TvsG/MLM/Acc_results_all.csv
+  phenotype_file: /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/phenotype_inputs/pub_color_2939_only_TvsG_taxa.txt
+  hapmap_files:
+    Chr06: /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/pipeline_results/MuLoC_results/pubescence_color/Chr06/hapmap/Chr06.hmp.txt
+    Chr12: /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/pipeline_results/MuLoC_results/pubescence_color/Chr12/hapmap/Chr12.hmp.txt
+    Chr16: /home/rastal/Scripts/GLAS_analysis_pubcolor_with_pipeline/pipeline_results/MuLoC_results/pubescence_color/Chr16/hapmap/Chr16.hmp.txt
+  min_avr_acc: 50
+  max_loci: 10
+  misclassification_penalty: 2
+  allow_missing_p_value: true
+  score: balanced_accuracy
+  bootstrapping:
+    enabled: true
+    replicates: 100
+    seed: 42
